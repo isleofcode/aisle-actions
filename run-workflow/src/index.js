@@ -29,7 +29,7 @@ async function run() {
     branch: extractBranch(ref),
     actor: process.env.GITHUB_ACTOR,
     repository: process.env.GITHUB_REPOSITORY,
-    event_name: process.env.GITHUB_EVENT_NAME,
+    event_type: process.env.GITHUB_EVENT_NAME,
     workflow: process.env.GITHUB_WORKFLOW,
     run_id: process.env.GITHUB_RUN_ID,
     ...payload,

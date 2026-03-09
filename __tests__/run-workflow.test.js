@@ -126,7 +126,7 @@ describe('run-workflow action', () => {
     expect(sentPayload.branch).toBe('main');
     expect(sentPayload.actor).toBe('octocat');
     expect(sentPayload.repository).toBe('org/repo');
-    expect(sentPayload.event_name).toBe('push');
+    expect(sentPayload.event_type).toBe('push');
     expect(sentPayload.workflow).toBe('CI');
     expect(sentPayload.run_id).toBe('12345');
   });
