@@ -10,9 +10,9 @@ inputs:
   webhook-url:
     description: 'Aisle webhook URL (from the entrypoint settings page)'
     required: true
-  api-key:
-    description: 'Aisle API key (Bearer token)'
-    required: false
+  webhook-secret:
+    description: 'Webhook secret (must match the secret configured in Aisle)'
+    required: true
   payload:
     description: 'Additional JSON payload to merge with GitHub context'
     required: false

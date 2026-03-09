@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const core = require('@actions/core');
 const { HttpClient } = require('@actions/http-client');
 
@@ -7,10 +8,18 @@ function extractBranch(ref) {
   return match ? match[1] : undefined;
 }
 
+function signPayload(body, secret) {
+  const hmac = crypto.createHmac('sha256', secret);
+  hmac.update(body);
+  return 'sha256=' + hmac.digest('hex');
+}
+
 async function run() {
   const webhookUrl = core.getInput('webhook-url', { required: true });
-  const apiKey = core.getInput('api-key');
+  const webhookSecret = core.getInput('webhook-secret', { required: true });
   const payload = JSON.parse(core.getInput('payload') || '{}');
+
+  core.setSecret(webhookSecret);
 
   const ref = process.env.GITHUB_REF;
 
@@ -26,11 +35,15 @@ async function run() {
     ...payload,
   };
 
-  if (apiKey) core.setSecret(apiKey);
+  const body = JSON.stringify(enrichedPayload);
+  const deliveryId = crypto.randomUUID();
 
   const client = new HttpClient('aisle-run-workflow');
   const headers = {
-    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    'Content-Type': 'application/json',
+    'X-Hub-Signature-256': signPayload(body, webhookSecret),
+    'X-GitHub-Event': process.env.GITHUB_EVENT_NAME || 'push',
+    'X-GitHub-Delivery': deliveryId,
   };
 
   const response = await client.postJson(webhookUrl, enrichedPayload, headers);
@@ -47,4 +60,4 @@ async function run() {
 
 run().catch(err => core.setFailed(err.message));
 
-module.exports = { run, extractBranch };
+module.exports = { run, extractBranch, signPayload };

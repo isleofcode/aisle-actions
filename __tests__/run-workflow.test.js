@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const core = require('@actions/core');
 const { HttpClient } = require('@actions/http-client');
 
@@ -26,7 +27,7 @@ beforeEach(() => {
   core.getInput.mockImplementation((name) => {
     const inputs = {
       'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
-      'api-key': 'test-api-key',
+      'webhook-secret': 'test-secret',
       'payload': '{}',
     };
     return inputs[name] || '';
@@ -44,7 +45,7 @@ function mockHttpResponse(statusCode, result) {
 }
 
 describe('run-workflow action', () => {
-  test('calls API with correct URL and Bearer token', async () => {
+  test('calls API with correct URL and signature headers', async () => {
     const mockPostJson = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
@@ -59,8 +60,34 @@ describe('run-workflow action', () => {
     expect(mockPostJson).toHaveBeenCalledWith(
       'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
       expect.any(Object),
-      expect.objectContaining({ Authorization: 'Bearer test-api-key' })
+      expect.objectContaining({
+        'X-GitHub-Event': 'push',
+        'X-GitHub-Delivery': expect.any(String),
+        'X-Hub-Signature-256': expect.stringMatching(/^sha256=[a-f0-9]{64}$/),
+      })
     );
+  });
+
+  test('computes valid HMAC-SHA256 signature', async () => {
+    const mockPostJson = mockHttpResponse(202, {
+      entrypoint_run_id: 'run-456',
+      status: 'accepted',
+    });
+
+    jest.isolateModules(() => {
+      require('../run-workflow/src/index');
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentHeaders = mockPostJson.mock.calls[0][2];
+    const signature = sentHeaders['X-Hub-Signature-256'];
+
+    // Verify the signature matches what we'd compute
+    const body = JSON.stringify(sentPayload);
+    const expected = 'sha256=' + crypto.createHmac('sha256', 'test-secret').update(body).digest('hex');
+    expect(signature).toBe(expected);
   });
 
   test('sets run-id and status outputs on 202 response', async () => {
@@ -141,7 +168,7 @@ describe('run-workflow action', () => {
     core.getInput.mockImplementation((name) => {
       const inputs = {
         'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
-        'api-key': 'key',
+        'webhook-secret': 'test-secret',
         'payload': '{"actor": "custom-actor", "environment": "production"}',
       };
       return inputs[name] || '';
@@ -192,7 +219,7 @@ describe('run-workflow action', () => {
     expect(core.setFailed).toHaveBeenCalledWith('ECONNREFUSED');
   });
 
-  test('masks api-key in logs (setSecret called)', async () => {
+  test('masks webhook-secret in logs', async () => {
     mockHttpResponse(202, { entrypoint_run_id: 'run-456', status: 'accepted' });
 
     jest.isolateModules(() => {
@@ -201,19 +228,10 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    expect(core.setSecret).toHaveBeenCalledWith('test-api-key');
+    expect(core.setSecret).toHaveBeenCalledWith('test-secret');
   });
 
-  test('works without api-key (no Authorization header)', async () => {
-    core.getInput.mockImplementation((name) => {
-      const inputs = {
-        'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
-        'api-key': '',
-        'payload': '{}',
-      };
-      return inputs[name] || '';
-    });
-
+  test('sends unique X-GitHub-Delivery per request', async () => {
     const mockPostJson = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
@@ -225,15 +243,15 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentHeaders = mockPostJson.mock.calls[0][2];
-    expect(sentHeaders).not.toHaveProperty('Authorization');
+    const deliveryId = mockPostJson.mock.calls[0][2]['X-GitHub-Delivery'];
+    expect(deliveryId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   test('handles empty/missing payload gracefully', async () => {
     core.getInput.mockImplementation((name) => {
       const inputs = {
         'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
-        'api-key': 'key',
+        'webhook-secret': 'test-secret',
         'payload': '',
       };
       return inputs[name] || '';
