@@ -39,14 +39,17 @@ afterEach(() => {
 });
 
 function mockHttpResponse(statusCode, result) {
-  const mockPostJson = jest.fn().mockResolvedValue({ statusCode, result });
-  HttpClient.mockImplementation(() => ({ postJson: mockPostJson }));
-  return mockPostJson;
+  const mockPost = jest.fn().mockResolvedValue({
+    message: { statusCode },
+    readBody: jest.fn().mockResolvedValue(JSON.stringify(result)),
+  });
+  HttpClient.mockImplementation(() => ({ post: mockPost }));
+  return mockPost;
 }
 
 describe('run-workflow action', () => {
   test('calls API with correct URL and signature headers', async () => {
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -57,9 +60,9 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    expect(mockPostJson).toHaveBeenCalledWith(
+    expect(mockPost).toHaveBeenCalledWith(
       'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
-      expect.any(Object),
+      expect.any(String),
       expect.objectContaining({
         'X-GitHub-Event': 'push',
         'X-GitHub-Delivery': expect.any(String),
@@ -68,8 +71,8 @@ describe('run-workflow action', () => {
     );
   });
 
-  test('computes valid HMAC-SHA256 signature', async () => {
-    const mockPostJson = mockHttpResponse(202, {
+  test('computes valid HMAC-SHA256 signature over exact sent body', async () => {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -80,13 +83,12 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
-    const sentHeaders = mockPostJson.mock.calls[0][2];
+    const sentBody = mockPost.mock.calls[0][1];
+    const sentHeaders = mockPost.mock.calls[0][2];
     const signature = sentHeaders['X-Hub-Signature-256'];
 
-    // Verify the signature matches what we'd compute
-    const body = JSON.stringify(sentPayload);
-    const expected = 'sha256=' + crypto.createHmac('sha256', 'test-secret').update(body).digest('hex');
+    // Verify the signature matches the exact string body that was sent
+    const expected = 'sha256=' + crypto.createHmac('sha256', 'test-secret').update(sentBody).digest('hex');
     expect(signature).toBe(expected);
   });
 
@@ -107,7 +109,7 @@ describe('run-workflow action', () => {
   });
 
   test('includes GitHub context as top-level fields', async () => {
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -118,7 +120,7 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentPayload = JSON.parse(mockPost.mock.calls[0][1]);
     expect(sentPayload.sha).toBe('abc123');
     expect(sentPayload.ref).toBe('refs/heads/main');
     expect(sentPayload.branch).toBe('main');
@@ -130,7 +132,7 @@ describe('run-workflow action', () => {
   });
 
   test('extracts branch from refs/heads/ prefix', async () => {
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -141,14 +143,14 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentPayload = JSON.parse(mockPost.mock.calls[0][1]);
     expect(sentPayload.branch).toBe('main');
   });
 
   test('sets branch to undefined for tag refs', async () => {
     process.env.GITHUB_REF = 'refs/tags/v1.0.0';
 
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -159,7 +161,7 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentPayload = JSON.parse(mockPost.mock.calls[0][1]);
     expect(sentPayload.branch).toBeUndefined();
     expect(sentPayload.ref).toBe('refs/tags/v1.0.0');
   });
@@ -174,7 +176,7 @@ describe('run-workflow action', () => {
       return inputs[name] || '';
     });
 
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -185,7 +187,7 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentPayload = JSON.parse(mockPost.mock.calls[0][1]);
     expect(sentPayload.actor).toBe('custom-actor');
     expect(sentPayload.environment).toBe('production');
     expect(sentPayload.sha).toBe('abc123');
@@ -207,7 +209,7 @@ describe('run-workflow action', () => {
 
   test('fails the action when API is unreachable', async () => {
     HttpClient.mockImplementation(() => ({
-      postJson: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+      post: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     }));
 
     jest.isolateModules(() => {
@@ -232,7 +234,7 @@ describe('run-workflow action', () => {
   });
 
   test('sends unique X-GitHub-Delivery per request', async () => {
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -243,7 +245,7 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const deliveryId = mockPostJson.mock.calls[0][2]['X-GitHub-Delivery'];
+    const deliveryId = mockPost.mock.calls[0][2]['X-GitHub-Delivery'];
     expect(deliveryId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
@@ -257,7 +259,7 @@ describe('run-workflow action', () => {
       return inputs[name] || '';
     });
 
-    const mockPostJson = mockHttpResponse(202, {
+    const mockPost = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
     });
@@ -268,7 +270,7 @@ describe('run-workflow action', () => {
 
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    const sentPayload = mockPostJson.mock.calls[0][1];
+    const sentPayload = JSON.parse(mockPost.mock.calls[0][1]);
     expect(sentPayload.sha).toBe('abc123');
     expect(sentPayload.repository).toBe('org/repo');
   });

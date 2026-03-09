@@ -25694,15 +25694,24 @@ async function run() {
     'X-GitHub-Delivery': deliveryId,
   };
 
-  const response = await client.postJson(webhookUrl, enrichedPayload, headers);
+  // Use post() instead of postJson() to send the exact bytes we signed
+  const response = await client.post(webhookUrl, body, headers);
+  const responseBody = await response.readBody();
+  const statusCode = response.message.statusCode;
+  let result;
+  try {
+    result = JSON.parse(responseBody);
+  } catch {
+    result = responseBody;
+  }
 
-  if (response.statusCode === 202 || response.statusCode === 200) {
-    const runId = response.result?.entrypoint_run_id;
+  if (statusCode === 202 || statusCode === 200) {
+    const runId = result?.entrypoint_run_id;
     core.setOutput('run-id', runId);
-    core.setOutput('status', response.result?.status || 'accepted');
+    core.setOutput('status', result?.status || 'accepted');
     core.info(`Workflow triggered. Run ID: ${runId}`);
   } else {
-    core.setFailed(`API returned ${response.statusCode}: ${JSON.stringify(response.result)}`);
+    core.setFailed(`API returned ${statusCode}: ${JSON.stringify(result)}`);
   }
 }
 
