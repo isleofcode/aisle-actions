@@ -1,0 +1,33 @@
+name: 'Run Aisle Workflow'
+description: 'Run an Aisle workflow from GitHub Actions'
+author: 'isleofcode'
+
+branding:
+  icon: 'zap'
+  color: 'green'
+
+inputs:
+  entrypoint-id:
+    description: 'The Aisle entrypoint ID to run'
+    required: true
+  api-key:
+    description: 'Aisle API key (Bearer token)'
+    required: false
+  api-url:
+    description: 'Aisle API base URL'
+    required: false
+    default: 'https://api.aisle.sh'
+  payload:
+    description: 'JSON payload to send to the workflow'
+    required: false
+    default: '{}'
+
+outputs:
+  run-id:
+    description: 'The Aisle entrypoint run ID'
+  status:
+    description: 'Response status (accepted, completed, failed)'
+
+runs:
+  using: 'node20'
+  main: 'dist/index.js'

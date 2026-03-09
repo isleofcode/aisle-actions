@@ -1,0 +1,17 @@
+{
+  "name": "@isleofcode/aisle-actions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitHub Actions for Aisle workflows",
+  "workspaces": [
+    "run-workflow"
+  ],
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "@vercel/ncc": "^0.38.1"
+  },
+  "scripts": {
+    "test": "jest",
+    "build": "cd run-workflow && ncc build src/index.js -o dist"
+  }
+}
