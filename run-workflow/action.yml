@@ -7,18 +7,14 @@ branding:
   color: 'green'
 
 inputs:
-  entrypoint-id:
-    description: 'The Aisle entrypoint ID to run'
+  webhook-url:
+    description: 'Aisle webhook URL (from the entrypoint settings page)'
     required: true
   api-key:
     description: 'Aisle API key (Bearer token)'
     required: false
-  api-url:
-    description: 'Aisle API base URL'
-    required: false
-    default: 'https://api.aisle.sh'
   payload:
-    description: 'JSON payload to send to the workflow'
+    description: 'Additional JSON payload to merge with GitHub context'
     required: false
     default: '{}'
 

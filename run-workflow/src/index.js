@@ -1,35 +1,39 @@
 const core = require('@actions/core');
 const { HttpClient } = require('@actions/http-client');
 
+function extractBranch(ref) {
+  if (!ref) return undefined;
+  const match = ref.match(/^refs\/heads\/(.+)$/);
+  return match ? match[1] : undefined;
+}
+
 async function run() {
-  const entrypointId = core.getInput('entrypoint-id', { required: true });
+  const webhookUrl = core.getInput('webhook-url', { required: true });
   const apiKey = core.getInput('api-key');
-  const apiUrl = core.getInput('api-url');
   const payload = JSON.parse(core.getInput('payload') || '{}');
 
-  // Inject GitHub context into payload
+  const ref = process.env.GITHUB_REF;
+
   const enrichedPayload = {
+    sha: process.env.GITHUB_SHA,
+    ref,
+    branch: extractBranch(ref),
+    actor: process.env.GITHUB_ACTOR,
+    repository: process.env.GITHUB_REPOSITORY,
+    event_name: process.env.GITHUB_EVENT_NAME,
+    workflow: process.env.GITHUB_WORKFLOW,
+    run_id: process.env.GITHUB_RUN_ID,
     ...payload,
-    _github: {
-      repository: process.env.GITHUB_REPOSITORY,
-      sha: process.env.GITHUB_SHA,
-      ref: process.env.GITHUB_REF,
-      actor: process.env.GITHUB_ACTOR,
-      workflow: process.env.GITHUB_WORKFLOW,
-      run_id: process.env.GITHUB_RUN_ID,
-      event_name: process.env.GITHUB_EVENT_NAME,
-    },
   };
 
   if (apiKey) core.setSecret(apiKey);
 
   const client = new HttpClient('aisle-run-workflow');
-  const url = `${apiUrl}/run_aisle/entrypoints/${entrypointId}`;
   const headers = {
     ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
   };
 
-  const response = await client.postJson(url, enrichedPayload, headers);
+  const response = await client.postJson(webhookUrl, enrichedPayload, headers);
 
   if (response.statusCode === 202 || response.statusCode === 200) {
     const runId = response.result?.entrypoint_run_id;
@@ -43,4 +47,4 @@ async function run() {
 
 run().catch(err => core.setFailed(err.message));
 
-module.exports = { run };
+module.exports = { run, extractBranch };

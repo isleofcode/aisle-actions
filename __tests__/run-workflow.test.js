@@ -25,9 +25,8 @@ beforeEach(() => {
   // Default input values
   core.getInput.mockImplementation((name) => {
     const inputs = {
-      'entrypoint-id': 'ep-123',
+      'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
       'api-key': 'test-api-key',
-      'api-url': 'https://api.aisle.sh',
       'payload': '{}',
     };
     return inputs[name] || '';
@@ -51,12 +50,10 @@ describe('run-workflow action', () => {
       status: 'accepted',
     });
 
-    // Re-require to trigger the run() call with fresh mocks
     jest.isolateModules(() => {
       require('../run-workflow/src/index');
     });
 
-    // Wait for async execution
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(mockPostJson).toHaveBeenCalledWith(
@@ -82,7 +79,7 @@ describe('run-workflow action', () => {
     expect(core.setOutput).toHaveBeenCalledWith('status', 'accepted');
   });
 
-  test('enriches payload with GitHub context (_github field)', async () => {
+  test('includes GitHub context as top-level fields', async () => {
     const mockPostJson = mockHttpResponse(202, {
       entrypoint_run_id: 'run-456',
       status: 'accepted',
@@ -95,15 +92,76 @@ describe('run-workflow action', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     const sentPayload = mockPostJson.mock.calls[0][1];
-    expect(sentPayload._github).toEqual({
-      repository: 'org/repo',
-      sha: 'abc123',
-      ref: 'refs/heads/main',
-      actor: 'octocat',
-      workflow: 'CI',
-      run_id: '12345',
-      event_name: 'push',
+    expect(sentPayload.sha).toBe('abc123');
+    expect(sentPayload.ref).toBe('refs/heads/main');
+    expect(sentPayload.branch).toBe('main');
+    expect(sentPayload.actor).toBe('octocat');
+    expect(sentPayload.repository).toBe('org/repo');
+    expect(sentPayload.event_name).toBe('push');
+    expect(sentPayload.workflow).toBe('CI');
+    expect(sentPayload.run_id).toBe('12345');
+  });
+
+  test('extracts branch from refs/heads/ prefix', async () => {
+    const mockPostJson = mockHttpResponse(202, {
+      entrypoint_run_id: 'run-456',
+      status: 'accepted',
     });
+
+    jest.isolateModules(() => {
+      require('../run-workflow/src/index');
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const sentPayload = mockPostJson.mock.calls[0][1];
+    expect(sentPayload.branch).toBe('main');
+  });
+
+  test('sets branch to undefined for tag refs', async () => {
+    process.env.GITHUB_REF = 'refs/tags/v1.0.0';
+
+    const mockPostJson = mockHttpResponse(202, {
+      entrypoint_run_id: 'run-456',
+      status: 'accepted',
+    });
+
+    jest.isolateModules(() => {
+      require('../run-workflow/src/index');
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const sentPayload = mockPostJson.mock.calls[0][1];
+    expect(sentPayload.branch).toBeUndefined();
+    expect(sentPayload.ref).toBe('refs/tags/v1.0.0');
+  });
+
+  test('payload fields override GitHub context', async () => {
+    core.getInput.mockImplementation((name) => {
+      const inputs = {
+        'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
+        'api-key': 'key',
+        'payload': '{"actor": "custom-actor", "environment": "production"}',
+      };
+      return inputs[name] || '';
+    });
+
+    const mockPostJson = mockHttpResponse(202, {
+      entrypoint_run_id: 'run-456',
+      status: 'accepted',
+    });
+
+    jest.isolateModules(() => {
+      require('../run-workflow/src/index');
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const sentPayload = mockPostJson.mock.calls[0][1];
+    expect(sentPayload.actor).toBe('custom-actor');
+    expect(sentPayload.environment).toBe('production');
+    expect(sentPayload.sha).toBe('abc123');
   });
 
   test('fails the action on non-2xx response', async () => {
@@ -149,9 +207,8 @@ describe('run-workflow action', () => {
   test('works without api-key (no Authorization header)', async () => {
     core.getInput.mockImplementation((name) => {
       const inputs = {
-        'entrypoint-id': 'ep-123',
+        'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
         'api-key': '',
-        'api-url': 'https://api.aisle.sh',
         'payload': '{}',
       };
       return inputs[name] || '';
@@ -172,69 +229,11 @@ describe('run-workflow action', () => {
     expect(sentHeaders).not.toHaveProperty('Authorization');
   });
 
-  test('uses custom api-url when provided', async () => {
-    core.getInput.mockImplementation((name) => {
-      const inputs = {
-        'entrypoint-id': 'ep-123',
-        'api-key': 'key',
-        'api-url': 'https://custom.api.example.com',
-        'payload': '{}',
-      };
-      return inputs[name] || '';
-    });
-
-    const mockPostJson = mockHttpResponse(202, {
-      entrypoint_run_id: 'run-456',
-      status: 'accepted',
-    });
-
-    jest.isolateModules(() => {
-      require('../run-workflow/src/index');
-    });
-
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    expect(mockPostJson).toHaveBeenCalledWith(
-      'https://custom.api.example.com/run_aisle/entrypoints/ep-123',
-      expect.any(Object),
-      expect.any(Object)
-    );
-  });
-
-  test('parses payload JSON string correctly', async () => {
-    core.getInput.mockImplementation((name) => {
-      const inputs = {
-        'entrypoint-id': 'ep-123',
-        'api-key': 'key',
-        'api-url': 'https://api.aisle.sh',
-        'payload': '{"environment": "production", "version": "1.0.0"}',
-      };
-      return inputs[name] || '';
-    });
-
-    const mockPostJson = mockHttpResponse(202, {
-      entrypoint_run_id: 'run-456',
-      status: 'accepted',
-    });
-
-    jest.isolateModules(() => {
-      require('../run-workflow/src/index');
-    });
-
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    const sentPayload = mockPostJson.mock.calls[0][1];
-    expect(sentPayload.environment).toBe('production');
-    expect(sentPayload.version).toBe('1.0.0');
-    expect(sentPayload._github).toBeDefined();
-  });
-
   test('handles empty/missing payload gracefully', async () => {
     core.getInput.mockImplementation((name) => {
       const inputs = {
-        'entrypoint-id': 'ep-123',
+        'webhook-url': 'https://api.aisle.sh/run_aisle/entrypoints/ep-123',
         'api-key': 'key',
-        'api-url': 'https://api.aisle.sh',
         'payload': '',
       };
       return inputs[name] || '';
@@ -252,7 +251,8 @@ describe('run-workflow action', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     const sentPayload = mockPostJson.mock.calls[0][1];
-    expect(sentPayload._github).toBeDefined();
+    expect(sentPayload.sha).toBe('abc123');
+    expect(sentPayload.repository).toBe('org/repo');
   });
 
   test('handles 200 response as success', async () => {
